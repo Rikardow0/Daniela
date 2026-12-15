@@ -1,0 +1,6 @@
+{
+  "name": "Hanabira — Lector de Manga Boys' Love",
+  "description": "Sube, ordena y lee tus capítulos de manga en orden con estética editorial Boys' Love, lectura japonesa derecha a izquierda, doble página y cascada vertical.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

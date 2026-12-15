@@ -1,0 +1,494 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AppView,
+  FavoriteScene,
+  MangaChapter,
+  MangaPage,
+  ReadingDirection,
+  ReadingMode,
+} from './types/manga';
+import {
+  createSampleChapter,
+  deleteChapterFromDb,
+  loadAllChapters,
+  revokeChapterUrls,
+  saveChapterToDb,
+} from './storage/mangaDb';
+import { generateId } from './utils/sorting';
+import { LibraryView } from './components/LibraryView';
+import { PageOrganizer } from './components/PageOrganizer';
+import { MangaReader } from './components/MangaReader';
+import { FavoritesView } from './components/FavoritesView';
+import { UploadModal } from './components/UploadModal';
+
+const THEME_STORAGE_KEY = 'hanabira_theme_preference';
+
+export default function App() {
+  const [chapters, setChapters] = useState<MangaChapter[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [view, setView] = useState<AppView>('library');
+  const [activeChapterId, setActiveChapterId] = useState<string | null>(null);
+  const [readerStartPage, setReaderStartPage] = useState(0);
+
+  const [isUploadOpen, setIsUploadOpen] = useState(false);
+  const [uploadTargetChapterId, setUploadTargetChapterId] = useState<
+    string | null
+  >(null);
+
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return localStorage.getItem(THEME_STORAGE_KEY) === 'dark';
+  });
+
+  // Sync Tailwind v4 dark class on <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isDark) {
+      root.classList.add('dark');
+      localStorage.setItem(THEME_STORAGE_KEY, 'dark');
+    } else {
+      root.classList.remove('dark');
+      localStorage.setItem(THEME_STORAGE_KEY, 'light');
+    }
+  }, [isDark]);
+
+  // Initial load from IndexedDB
+  useEffect(() => {
+    let mounted = true;
+    loadAllChapters().then((loaded) => {
+      if (!mounted) return;
+      setChapters(loaded);
+      if (loaded.length > 0) {
+        setActiveChapterId(loaded[0].id);
+      }
+      setIsLoading(false);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const activeChapter = useMemo(() => {
+    if (activeChapterId) {
+      const found = chapters.find((ch) => ch.id === activeChapterId);
+      if (found) return found;
+    }
+    return chapters[0] ?? null;
+  }, [chapters, activeChapterId]);
+
+  const favoriteScenes = useMemo<FavoriteScene[]>(() => {
+    const scenes: FavoriteScene[] = [];
+    for (const ch of chapters) {
+      ch.pages.forEach((page, index) => {
+        if (page.isFavorite) {
+          scenes.push({
+            chapterId: ch.id,
+            chapterTitle: ch.title,
+            chapterSubtitle: ch.subtitle,
+            pageIndex: index,
+            page,
+          });
+        }
+      });
+    }
+    return scenes;
+  }, [chapters]);
+
+  const handleOpenUpload = useCallback((targetChapterId?: string | null) => {
+    setUploadTargetChapterId(targetChapterId ?? null);
+    setIsUploadOpen(true);
+  }, []);
+
+  const handleCreateChapter = useCallback(
+    async ({
+      title,
+      subtitle,
+      author,
+      readingDirection,
+      readingMode,
+      files,
+      openImmediately,
+    }: {
+      title: string;
+      subtitle: string;
+      author: string;
+      readingDirection: ReadingDirection;
+      readingMode: ReadingMode;
+      files: File[];
+      openImmediately: boolean;
+    }) => {
+      const now = Date.now();
+      const pages: MangaPage[] = files.map((file, idx) => ({
+        id: generateId('page'),
+        name: file.name,
+        order: idx,
+        rotation: 0,
+        isFavorite: false,
+        blob: file,
+        src: URL.createObjectURL(file),
+        isStaticAsset: false,
+      }));
+
+      const newChapter: MangaChapter = {
+        id: generateId('chapter'),
+        title,
+        subtitle,
+        author,
+        readingDirection,
+        readingMode,
+        coverPageId: pages[0]?.id ?? null,
+        lastReadPageIndex: 0,
+        createdAt: now,
+        updatedAt: now,
+        pages,
+      };
+
+      await saveChapterToDb(newChapter);
+      setChapters((prev) => [newChapter, ...prev]);
+      setActiveChapterId(newChapter.id);
+      setReaderStartPage(0);
+      setView(openImmediately ? 'reader' : 'organize');
+    },
+    []
+  );
+
+  const handleAppendToChapter = useCallback(
+    async ({
+      chapterId,
+      files,
+      openImmediately,
+    }: {
+      chapterId: string;
+      files: File[];
+      openImmediately: boolean;
+    }) => {
+      const existing = chapters.find((ch) => ch.id === chapterId);
+      if (!existing) return;
+
+      const startOrder = existing.pages.length;
+      const newPages: MangaPage[] = files.map((file, idx) => ({
+        id: generateId('page'),
+        name: file.name,
+        order: startOrder + idx,
+        rotation: 0,
+        isFavorite: false,
+        blob: file,
+        src: URL.createObjectURL(file),
+        isStaticAsset: false,
+      }));
+
+      const updated: MangaChapter = {
+        ...existing,
+        pages: [...existing.pages, ...newPages],
+        coverPageId: existing.coverPageId ?? newPages[0]?.id ?? null,
+        updatedAt: Date.now(),
+      };
+
+      await saveChapterToDb(updated);
+      setChapters((prev) =>
+        prev.map((ch) => (ch.id === chapterId ? updated : ch))
+      );
+      setActiveChapterId(chapterId);
+      if (openImmediately) {
+        setReaderStartPage(startOrder);
+        setView('reader');
+      } else {
+        setView('organize');
+      }
+    },
+    [chapters]
+  );
+
+  const handleUpdateChapter = useCallback((updated: MangaChapter) => {
+    setChapters((prev) =>
+      prev.map((ch) => (ch.id === updated.id ? updated : ch))
+    );
+    void saveChapterToDb(updated);
+  }, []);
+
+  const handleDeleteChapter = useCallback(
+    (chapterId: string) => {
+      const target = chapters.find((ch) => ch.id === chapterId);
+      if (target) revokeChapterUrls(target);
+
+      setChapters((prev) => {
+        const remaining = prev.filter((ch) => ch.id !== chapterId);
+        if (activeChapterId === chapterId) {
+          setActiveChapterId(remaining[0]?.id ?? null);
+        }
+        return remaining;
+      });
+      void deleteChapterFromDb(chapterId);
+    },
+    [chapters, activeChapterId]
+  );
+
+  const handleRestoreSample = useCallback(async () => {
+    const sample = createSampleChapter();
+    await saveChapterToDb(sample);
+    setChapters((prev) => {
+      const filtered = prev.filter((c) => c.id !== sample.id);
+      return [sample, ...filtered];
+    });
+    setActiveChapterId(sample.id);
+  }, []);
+
+  const handleReadChapter = useCallback((chapterId: string, pageIndex = 0) => {
+    setActiveChapterId(chapterId);
+    setReaderStartPage(pageIndex);
+    setView('reader');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleOrganizeChapter = useCallback((chapterId: string) => {
+    setActiveChapterId(chapterId);
+    setView('organize');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleUpdateProgress = useCallback(
+    (chapterId: string, pageIndex: number) => {
+      setChapters((prev) => {
+        let changedChapter: MangaChapter | null = null;
+        const next = prev.map((ch) => {
+          if (ch.id !== chapterId) return ch;
+          if (ch.lastReadPageIndex === pageIndex) return ch;
+          changedChapter = {
+            ...ch,
+            lastReadPageIndex: pageIndex,
+            updatedAt: Date.now(),
+          };
+          return changedChapter;
+        });
+        if (changedChapter) {
+          void saveChapterToDb(changedChapter);
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleUpdateReaderSettings = useCallback(
+    (
+      chapterId: string,
+      settings: {
+        readingMode?: ReadingMode;
+        readingDirection?: ReadingDirection;
+      }
+    ) => {
+      setChapters((prev) => {
+        let changedChapter: MangaChapter | null = null;
+        const next = prev.map((ch) => {
+          if (ch.id !== chapterId) return ch;
+          changedChapter = {
+            ...ch,
+            ...settings,
+            updatedAt: Date.now(),
+          };
+          return changedChapter;
+        });
+        if (changedChapter) {
+          void saveChapterToDb(changedChapter);
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleToggleFavoritePage = useCallback(
+    (chapterId: string, pageId: string) => {
+      setChapters((prev) => {
+        let changedChapter: MangaChapter | null = null;
+        const next = prev.map((ch) => {
+          if (ch.id !== chapterId) return ch;
+          changedChapter = {
+            ...ch,
+            pages: ch.pages.map((p) =>
+              p.id === pageId ? { ...p, isFavorite: !p.isFavorite } : p
+            ),
+            updatedAt: Date.now(),
+          };
+          return changedChapter;
+        });
+        if (changedChapter) {
+          void saveChapterToDb(changedChapter);
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const navItems: { id: AppView; label: string }[] = [
+    { id: 'library', label: 'Biblioteca' },
+    { id: 'organize', label: 'Organizar' },
+    { id: 'reader', label: 'Lector' },
+    { id: 'favorites', label: 'Favoritos' },
+  ];
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#FAF7F8] text-[#231920] dark:bg-[#110E14] dark:text-[#F4EFF6] transition-colors duration-200">
+      {/* Strict 3-Zone Top Navigation Bar */}
+      <header className="sticky top-0 z-40 h-16 border-b border-[#EAE0E5] dark:border-[#281F31] bg-[#FAF7F8]/92 dark:bg-[#110E14]/92 backdrop-blur-md">
+        <div className="mx-auto max-w-6xl h-full px-5 sm:px-8 flex items-center justify-between gap-8">
+          {/* Zone 1: Single-line Brand Wordmark */}
+          <button
+            type="button"
+            onClick={() => setView('library')}
+            className="font-editorial text-2xl sm:text-[26px] font-semibold tracking-tight text-[#231920] dark:text-[#F4EFF6] hover:text-[#C83E6B] dark:hover:text-[#E56B94] transition-colors whitespace-nowrap shrink-0"
+          >
+            Hanabira
+          </button>
+
+          {/* Zone 2: Clean single-line navigation links */}
+          <nav
+            aria-label="Navegación principal"
+            className="hidden md:flex items-center gap-7 text-sm font-medium"
+          >
+            {navItems.map((item) => {
+              const isActive = view === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    if (item.id === 'reader' && activeChapter) {
+                      setReaderStartPage(activeChapter.lastReadPageIndex);
+                    }
+                    setView(item.id);
+                  }}
+                  className={`relative py-1 transition-colors whitespace-nowrap shrink-0 ${
+                    isActive
+                      ? 'text-[#C83E6B] dark:text-[#E56B94]'
+                      : 'text-[#5E4E57] dark:text-[#B4A5BE] hover:text-[#231920] dark:hover:text-white'
+                  }`}
+                >
+                  {item.label}
+                  {isActive && (
+                    <span className="absolute inset-x-0 -bottom-1 h-[2px] rounded-full bg-[#C83E6B] dark:bg-[#E56B94]" />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Zone 3: Single primary action */}
+          <div className="shrink-0">
+            <button
+              type="button"
+              onClick={() => handleOpenUpload(null)}
+              className="px-4 py-2 text-xs sm:text-sm font-medium rounded-xl bg-[#C83E6B] hover:bg-[#A92E57] text-white transition-colors whitespace-nowrap shrink-0"
+            >
+              Subir páginas
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Mobile inline nav (non-sticky so mobile sticky height stays strictly <= 15%) */}
+      <nav
+        aria-label="Navegación móvil"
+        className="md:hidden flex items-center justify-around border-b border-[#EAE0E5] dark:border-[#281F31] bg-white dark:bg-[#16111B] px-2 py-2"
+      >
+        {navItems.map((item) => {
+          const isActive = view === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                if (item.id === 'reader' && activeChapter) {
+                  setReaderStartPage(activeChapter.lastReadPageIndex);
+                }
+                setView(item.id);
+              }}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 ${
+                isActive
+                  ? 'text-[#C83E6B] dark:text-[#E56B94] bg-[#FAF0F4] dark:bg-[#281D2D]'
+                  : 'text-[#5E4E57] dark:text-[#B4A5BE]'
+              }`}
+            >
+              {item.label}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Main Content */}
+      <main className="flex-1">
+        {isLoading ? (
+          <div className="mx-auto max-w-6xl px-5 sm:px-8 py-24 text-center">
+            <p className="font-editorial italic text-2xl text-[#6E5D66] dark:text-[#A596AE]">
+              Preparando tu biblioteca…
+            </p>
+          </div>
+        ) : view === 'library' ? (
+          <LibraryView
+            chapters={chapters}
+            isDark={isDark}
+            onToggleTheme={() => setIsDark((prev) => !prev)}
+            onOpenUpload={handleOpenUpload}
+            onReadChapter={handleReadChapter}
+            onOrganizeChapter={handleOrganizeChapter}
+            onDeleteChapter={handleDeleteChapter}
+            onRestoreSample={handleRestoreSample}
+          />
+        ) : view === 'organize' ? (
+          <PageOrganizer
+            chapters={chapters}
+            activeChapter={activeChapter}
+            onSelectChapter={(id) => setActiveChapterId(id)}
+            onUpdateChapter={handleUpdateChapter}
+            onOpenUpload={(id) => handleOpenUpload(id)}
+            onReadFromPage={handleReadChapter}
+          />
+        ) : view === 'reader' ? (
+          <MangaReader
+            chapter={activeChapter}
+            initialPageIndex={readerStartPage}
+            chapters={chapters}
+            onBackToLibrary={() => setView('library')}
+            onOpenOrganizer={handleOrganizeChapter}
+            onSelectChapter={handleReadChapter}
+            onUpdateProgress={handleUpdateProgress}
+            onUpdateReaderSettings={handleUpdateReaderSettings}
+            onToggleFavoritePage={handleToggleFavoritePage}
+          />
+        ) : (
+          <FavoritesView
+            favorites={favoriteScenes}
+            onOpenScene={handleReadChapter}
+            onRemoveFavorite={handleToggleFavoritePage}
+            onBackToLibrary={() => setView('library')}
+          />
+        )}
+      </main>
+
+      {/* Quiet Editorial Footer (hidden during immersive reader) */}
+      {view !== 'reader' && (
+        <footer className="border-t border-[#EAE0E5] dark:border-[#281F31] py-7 mt-12">
+          <div className="mx-auto max-w-6xl px-5 sm:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#7D6C76] dark:text-[#92839D]">
+            <span className="font-editorial text-base text-[#231920] dark:text-[#F4EFF6]">
+              Hanabira
+            </span>
+            <span>
+              Tus mangas e imágenes permanecen guardados de forma privada en tu navegador.
+            </span>
+          </div>
+        </footer>
+      )}
+
+      {/* Upload Modal */}
+      <UploadModal
+        isOpen={isUploadOpen}
+        chapters={chapters}
+        defaultTargetChapterId={uploadTargetChapterId}
+        onClose={() => setIsUploadOpen(false)}
+        onCreateChapter={handleCreateChapter}
+        onAppendToChapter={handleAppendToChapter}
+      />
+    </div>
+  );
+}
