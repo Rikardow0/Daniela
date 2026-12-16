@@ -1,12 +1,23 @@
 import { MangaChapter, MangaPage } from '../types/manga';
+import heroEditorialImg from '../assets/images/bl_hero_editorial_1797372726516.jpg';
+import mangaPage01Img from '../assets/images/bl_manga_page_01_1797372725800.jpg';
+import mangaPage02Img from '../assets/images/bl_manga_page_02_1797372727737.jpg';
+import mangaPage03Img from '../assets/images/bl_manga_page_03_1797372728572.jpg';
+import mangaPage04Img from '../assets/images/bl_manga_page_04_1797372728394.jpg';
 
 const DB_NAME = 'hanabira_manga_library';
 const DB_VERSION = 1;
 const STORE_NAME = 'chapters';
 const SEEDED_KEY = 'hanabira_sample_seeded_v1';
 
-export const HERO_ARTWORK_SRC =
-  '/src/assets/images/bl_hero_editorial_1797372726516.jpg';
+export const HERO_ARTWORK_SRC = heroEditorialImg;
+
+const SAMPLE_PAGE_URLS: Record<string, string> = {
+  sample_p1: mangaPage01Img,
+  sample_p2: mangaPage02Img,
+  sample_p3: mangaPage03Img,
+  sample_p4: mangaPage04Img,
+};
 
 export function createSampleChapter(): MangaChapter {
   const now = Date.now();
@@ -17,7 +28,7 @@ export function createSampleChapter(): MangaChapter {
       order: 0,
       rotation: 0,
       isFavorite: false,
-      src: '/src/assets/images/bl_manga_page_01_1797372725800.jpg',
+      src: mangaPage01Img,
       isStaticAsset: true,
     },
     {
@@ -26,7 +37,7 @@ export function createSampleChapter(): MangaChapter {
       order: 1,
       rotation: 0,
       isFavorite: true,
-      src: '/src/assets/images/bl_manga_page_02_1797372727737.jpg',
+      src: mangaPage02Img,
       isStaticAsset: true,
     },
     {
@@ -35,7 +46,7 @@ export function createSampleChapter(): MangaChapter {
       order: 2,
       rotation: 0,
       isFavorite: false,
-      src: '/src/assets/images/bl_manga_page_03_1797372728572.jpg',
+      src: mangaPage03Img,
       isStaticAsset: true,
     },
     {
@@ -44,7 +55,7 @@ export function createSampleChapter(): MangaChapter {
       order: 3,
       rotation: 0,
       isFavorite: true,
-      src: '/src/assets/images/bl_manga_page_04_1797372728394.jpg',
+      src: mangaPage04Img,
       isStaticAsset: true,
     },
   ];
@@ -101,13 +112,22 @@ function stripTransientUrls(chapter: MangaChapter): MangaChapter {
 }
 
 export function hydrateChapterUrls(chapter: MangaChapter): MangaChapter {
+  const customCoverSrc =
+    chapter.id === 'sample_bajo_los_cerezos' && chapter.customCoverSrc
+      ? HERO_ARTWORK_SRC
+      : chapter.customCoverSrc;
+
   return {
     ...chapter,
+    customCoverSrc,
     pages: [...chapter.pages]
       .sort((a, b) => a.order - b.order)
       .map((page) => {
-        if (page.isStaticAsset && page.src) {
-          return page;
+        if (page.isStaticAsset) {
+          return {
+            ...page,
+            src: SAMPLE_PAGE_URLS[page.id] ?? page.src,
+          };
         }
         if (page.blob) {
           return {
