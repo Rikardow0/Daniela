@@ -83,7 +83,7 @@ export function FavoritesView({
                   </h3>
                   <p className="text-xs text-[#6E5D66] dark:text-[#A596AE] truncate tabular-nums">
                     {item.chapterSubtitle} · Página{' '}
-                    {formatPageNumber(item.pageIndex, 99)}
+                    {formatPageNumber(item.pageIndex, item.totalPages)}
                   </p>
                 </div>
 

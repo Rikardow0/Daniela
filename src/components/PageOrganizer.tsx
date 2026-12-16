@@ -339,6 +339,7 @@ export function PageOrganizer({
                 onDragStart={(e) => {
                   setDraggedIndex(index);
                   e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', String(index));
                 }}
                 onDragOver={(e) => {
                   e.preventDefault();

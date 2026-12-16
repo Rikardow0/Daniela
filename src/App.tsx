@@ -15,6 +15,7 @@ import {
   saveChapterToDb,
 } from './storage/mangaDb';
 import { generateId } from './utils/sorting';
+import { safeGetItem, safeSetItem } from './utils/safeStorage';
 import { LibraryView } from './components/LibraryView';
 import { PageOrganizer } from './components/PageOrganizer';
 import { MangaReader } from './components/MangaReader';
@@ -36,8 +37,7 @@ export default function App() {
   >(null);
 
   const [isDark, setIsDark] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return localStorage.getItem(THEME_STORAGE_KEY) === 'dark';
+    return safeGetItem(THEME_STORAGE_KEY) === 'dark';
   });
 
   // Sync Tailwind v4 dark class on <html>
@@ -45,24 +45,35 @@ export default function App() {
     const root = document.documentElement;
     if (isDark) {
       root.classList.add('dark');
-      localStorage.setItem(THEME_STORAGE_KEY, 'dark');
+      safeSetItem(THEME_STORAGE_KEY, 'dark');
     } else {
       root.classList.remove('dark');
-      localStorage.setItem(THEME_STORAGE_KEY, 'light');
+      safeSetItem(THEME_STORAGE_KEY, 'light');
     }
   }, [isDark]);
 
-  // Initial load from IndexedDB
+  // Initial load from IndexedDB with guaranteed completion
   useEffect(() => {
     let mounted = true;
-    loadAllChapters().then((loaded) => {
-      if (!mounted) return;
-      setChapters(loaded);
-      if (loaded.length > 0) {
-        setActiveChapterId(loaded[0].id);
-      }
-      setIsLoading(false);
-    });
+    loadAllChapters()
+      .then((loaded) => {
+        if (!mounted) return;
+        setChapters(loaded);
+        if (loaded.length > 0) {
+          setActiveChapterId(loaded[0].id);
+        }
+      })
+      .catch(() => {
+        if (!mounted) return;
+        const fallback = createSampleChapter();
+        setChapters([fallback]);
+        setActiveChapterId(fallback.id);
+      })
+      .finally(() => {
+        if (mounted) {
+          setIsLoading(false);
+        }
+      });
     return () => {
       mounted = false;
     };
@@ -86,6 +97,7 @@ export default function App() {
             chapterTitle: ch.title,
             chapterSubtitle: ch.subtitle,
             pageIndex: index,
+            totalPages: ch.pages.length,
             page,
           });
         }
@@ -206,21 +218,25 @@ export default function App() {
     void saveChapterToDb(updated);
   }, []);
 
+  const chaptersRef = React.useRef<MangaChapter[]>(chapters);
+  useEffect(() => {
+    chaptersRef.current = chapters;
+  }, [chapters]);
+
   const handleDeleteChapter = useCallback(
     (chapterId: string) => {
-      const target = chapters.find((ch) => ch.id === chapterId);
+      const current = chaptersRef.current;
+      const target = current.find((ch) => ch.id === chapterId);
       if (target) revokeChapterUrls(target);
 
-      setChapters((prev) => {
-        const remaining = prev.filter((ch) => ch.id !== chapterId);
-        if (activeChapterId === chapterId) {
-          setActiveChapterId(remaining[0]?.id ?? null);
-        }
-        return remaining;
-      });
+      const remaining = current.filter((ch) => ch.id !== chapterId);
+      setChapters(remaining);
+      if (activeChapterId === chapterId) {
+        setActiveChapterId(remaining[0]?.id ?? null);
+      }
       void deleteChapterFromDb(chapterId);
     },
-    [chapters, activeChapterId]
+    [activeChapterId]
   );
 
   const handleRestoreSample = useCallback(async () => {
@@ -248,23 +264,18 @@ export default function App() {
 
   const handleUpdateProgress = useCallback(
     (chapterId: string, pageIndex: number) => {
-      setChapters((prev) => {
-        let changedChapter: MangaChapter | null = null;
-        const next = prev.map((ch) => {
-          if (ch.id !== chapterId) return ch;
-          if (ch.lastReadPageIndex === pageIndex) return ch;
-          changedChapter = {
-            ...ch,
-            lastReadPageIndex: pageIndex,
-            updatedAt: Date.now(),
-          };
-          return changedChapter;
-        });
-        if (changedChapter) {
-          void saveChapterToDb(changedChapter);
-        }
-        return next;
-      });
+      const target = chaptersRef.current.find((ch) => ch.id === chapterId);
+      if (!target || target.lastReadPageIndex === pageIndex) return;
+
+      const updated: MangaChapter = {
+        ...target,
+        lastReadPageIndex: pageIndex,
+        updatedAt: Date.now(),
+      };
+      setChapters((prev) =>
+        prev.map((ch) => (ch.id === chapterId ? updated : ch))
+      );
+      void saveChapterToDb(updated);
     },
     []
   );
@@ -277,46 +288,38 @@ export default function App() {
         readingDirection?: ReadingDirection;
       }
     ) => {
-      setChapters((prev) => {
-        let changedChapter: MangaChapter | null = null;
-        const next = prev.map((ch) => {
-          if (ch.id !== chapterId) return ch;
-          changedChapter = {
-            ...ch,
-            ...settings,
-            updatedAt: Date.now(),
-          };
-          return changedChapter;
-        });
-        if (changedChapter) {
-          void saveChapterToDb(changedChapter);
-        }
-        return next;
-      });
+      const target = chaptersRef.current.find((ch) => ch.id === chapterId);
+      if (!target) return;
+
+      const updated: MangaChapter = {
+        ...target,
+        ...settings,
+        updatedAt: Date.now(),
+      };
+      setChapters((prev) =>
+        prev.map((ch) => (ch.id === chapterId ? updated : ch))
+      );
+      void saveChapterToDb(updated);
     },
     []
   );
 
   const handleToggleFavoritePage = useCallback(
     (chapterId: string, pageId: string) => {
-      setChapters((prev) => {
-        let changedChapter: MangaChapter | null = null;
-        const next = prev.map((ch) => {
-          if (ch.id !== chapterId) return ch;
-          changedChapter = {
-            ...ch,
-            pages: ch.pages.map((p) =>
-              p.id === pageId ? { ...p, isFavorite: !p.isFavorite } : p
-            ),
-            updatedAt: Date.now(),
-          };
-          return changedChapter;
-        });
-        if (changedChapter) {
-          void saveChapterToDb(changedChapter);
-        }
-        return next;
-      });
+      const target = chaptersRef.current.find((ch) => ch.id === chapterId);
+      if (!target) return;
+
+      const updated: MangaChapter = {
+        ...target,
+        pages: target.pages.map((p) =>
+          p.id === pageId ? { ...p, isFavorite: !p.isFavorite } : p
+        ),
+        updatedAt: Date.now(),
+      };
+      setChapters((prev) =>
+        prev.map((ch) => (ch.id === chapterId ? updated : ch))
+      );
+      void saveChapterToDb(updated);
     },
     []
   );

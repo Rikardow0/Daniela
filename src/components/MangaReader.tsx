@@ -71,22 +71,29 @@ export function MangaReader({
   const readingMode: ReadingMode = chapter?.readingMode ?? 'single';
   const readingDirection: ReadingDirection = chapter?.readingDirection ?? 'rtl';
 
+  const chapterId = chapter?.id ?? null;
+
   useEffect(() => {
     const safeIdx = Math.max(
       0,
       Math.min(initialPageIndex, Math.max(totalPages - 1, 0))
     );
     setPageIndex(safeIdx);
-  }, [chapter?.id, initialPageIndex, totalPages]);
+  }, [chapterId, initialPageIndex, totalPages]);
 
-  // Persist reading progress smoothly
+  const safePageIndex = Math.max(
+    0,
+    Math.min(pageIndex, Math.max(totalPages - 1, 0))
+  );
+
+  // Persist reading progress smoothly without re-triggering on chapter object identity changes
   useEffect(() => {
-    if (!chapter || totalPages === 0) return;
+    if (!chapterId || totalPages === 0) return;
     const timer = window.setTimeout(() => {
-      onUpdateProgress(chapter.id, pageIndex);
+      onUpdateProgress(chapterId, safePageIndex);
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [chapter, pageIndex, totalPages, onUpdateProgress]);
+  }, [chapterId, safePageIndex, totalPages, onUpdateProgress]);
 
   // Compute spread pairs for double-page mode
   const spreads = useMemo(() => {
@@ -110,9 +117,9 @@ export function MangaReader({
   }, [chapter, coverSolo, totalPages]);
 
   const currentSpreadIdx = useMemo(() => {
-    const found = spreads.findIndex((pair) => pair.includes(pageIndex));
+    const found = spreads.findIndex((pair) => pair.includes(safePageIndex));
     return found >= 0 ? found : 0;
-  }, [spreads, pageIndex]);
+  }, [spreads, safePageIndex]);
 
   const activeSpreadPages = useMemo(() => {
     if (!chapter || totalPages === 0) return [] as { page: MangaPage; index: number }[];
@@ -124,9 +131,9 @@ export function MangaReader({
       // In Japanese RTL double-page spread, earlier page sits on the RIGHT, next page on the LEFT
       return readingDirection === 'rtl' ? [...items].reverse() : items;
     }
-    const single = chapter.pages[pageIndex];
-    return single ? [{ page: single, index: pageIndex }] : [];
-  }, [chapter, totalPages, readingMode, spreads, currentSpreadIdx, readingDirection, pageIndex]);
+    const single = chapter.pages[safePageIndex];
+    return single ? [{ page: single, index: safePageIndex }] : [];
+  }, [chapter, totalPages, readingMode, spreads, currentSpreadIdx, readingDirection, safePageIndex]);
 
   const goToPage = useCallback(
     (targetIdx: number) => {
@@ -153,10 +160,10 @@ export function MangaReader({
       }
       return;
     }
-    if (pageIndex < totalPages - 1) {
-      goToPage(pageIndex + 1);
+    if (safePageIndex < totalPages - 1) {
+      goToPage(safePageIndex + 1);
     }
-  }, [totalPages, readingMode, spreads, currentSpreadIdx, pageIndex, goToPage]);
+  }, [totalPages, readingMode, spreads, currentSpreadIdx, safePageIndex, goToPage]);
 
   const goPrev = useCallback(() => {
     if (totalPages === 0) return;
@@ -167,20 +174,23 @@ export function MangaReader({
       }
       return;
     }
-    if (pageIndex > 0) {
-      goToPage(pageIndex - 1);
+    if (safePageIndex > 0) {
+      goToPage(safePageIndex - 1);
     }
-  }, [totalPages, readingMode, spreads, currentSpreadIdx, pageIndex, goToPage]);
+  }, [totalPages, readingMode, spreads, currentSpreadIdx, safePageIndex, goToPage]);
 
   const toggleFullscreen = useCallback(async () => {
     try {
+      const target = containerRef.current ?? document.documentElement;
       if (!document.fullscreenElement) {
-        await (containerRef.current ?? document.documentElement).requestFullscreen();
-      } else {
+        if (typeof target.requestFullscreen === 'function') {
+          await target.requestFullscreen();
+        }
+      } else if (typeof document.exitFullscreen === 'function') {
         await document.exitFullscreen();
       }
     } catch {
-      // Ignore if fullscreen is blocked by iframe policy
+      // Ignore if fullscreen is blocked by browser or iframe policy
     }
   }, []);
 
@@ -235,7 +245,16 @@ export function MangaReader({
 
   // Track visible page in vertical cascade mode
   useEffect(() => {
-    if (readingMode !== 'vertical' || !chapter) return;
+    if (
+      readingMode !== 'vertical' ||
+      !chapterId ||
+      totalPages === 0 ||
+      typeof IntersectionObserver === 'undefined'
+    ) {
+      return;
+    }
+
+    verticalRefs.current.length = totalPages;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -262,7 +281,7 @@ export function MangaReader({
     });
 
     return () => observer.disconnect();
-  }, [readingMode, chapter]);
+  }, [readingMode, chapterId, totalPages]);
 
   if (!chapter || totalPages === 0) {
     return (
@@ -288,7 +307,7 @@ export function MangaReader({
     );
   }
 
-  const currentPage = chapter.pages[pageIndex];
+  const currentPage = chapter.pages[safePageIndex];
 
   const themeCanvas =
     readerTheme === 'paper'
@@ -368,24 +387,31 @@ export function MangaReader({
     readingDirection === 'rtl'
       ? readingMode === 'double'
         ? currentSpreadIdx < spreads.length - 1
-        : pageIndex < totalPages - 1
+        : safePageIndex < totalPages - 1
       : readingMode === 'double'
         ? currentSpreadIdx > 0
-        : pageIndex > 0;
+        : safePageIndex > 0;
 
   const canGoRightAction =
     readingDirection === 'rtl'
       ? readingMode === 'double'
         ? currentSpreadIdx > 0
-        : pageIndex > 0
+        : safePageIndex > 0
       : readingMode === 'double'
         ? currentSpreadIdx < spreads.length - 1
-        : pageIndex < totalPages - 1;
+        : safePageIndex < totalPages - 1;
+
+  const canGoPrev =
+    readingMode === 'double' ? currentSpreadIdx > 0 : safePageIndex > 0;
+  const canGoNext =
+    readingMode === 'double'
+      ? currentSpreadIdx < spreads.length - 1
+      : safePageIndex < totalPages - 1;
 
   return (
     <div
       ref={containerRef}
-      className={`min-h-[calc(100vh-65px)] flex flex-col transition-colors duration-200 ${themeCanvas}`}
+      className={`${isFullscreen ? 'min-h-screen' : 'min-h-[calc(100vh-65px)]'} flex flex-col transition-colors duration-200 ${themeCanvas}`}
     >
       {/* Top Reader Controls Bar */}
       {showHud ? (
@@ -809,7 +835,7 @@ export function MangaReader({
             <div className="mx-auto max-w-[1440px] px-4 sm:px-6 pt-3 pb-2 border-b border-current/10 overflow-x-auto">
               <div className="flex items-center gap-2.5">
                 {chapter.pages.map((p, idx) => {
-                  const isCurrent = idx === pageIndex;
+                  const isCurrent = idx === safePageIndex;
                   return (
                     <button
                       key={p.id}
@@ -844,7 +870,7 @@ export function MangaReader({
               <button
                 type="button"
                 onClick={goPrev}
-                disabled={pageIndex === 0}
+                disabled={!canGoPrev}
                 className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg disabled:opacity-35 transition-colors whitespace-nowrap shrink-0 ${themeSubtleBtn}`}
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -853,7 +879,7 @@ export function MangaReader({
               <button
                 type="button"
                 onClick={goNext}
-                disabled={pageIndex >= totalPages - 1}
+                disabled={!canGoNext}
                 className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg disabled:opacity-35 transition-colors whitespace-nowrap shrink-0 ${themeSubtleBtn}`}
               >
                 Siguiente
@@ -863,7 +889,7 @@ export function MangaReader({
 
             <div className="flex-1 flex items-center gap-3 max-w-xl">
               <span className="text-xs font-semibold tabular-nums whitespace-nowrap">
-                {formatPageNumber(pageIndex, totalPages)} /{' '}
+                {formatPageNumber(safePageIndex, totalPages)} /{' '}
                 {formatPageNumber(totalPages - 1, totalPages)}
               </span>
               <input
@@ -871,7 +897,7 @@ export function MangaReader({
                 aria-label="Deslizador de páginas"
                 min={0}
                 max={Math.max(totalPages - 1, 0)}
-                value={pageIndex}
+                value={safePageIndex}
                 onChange={(e) => goToPage(Number(e.target.value))}
                 dir={readingDirection === 'rtl' && readingMode !== 'vertical' ? 'rtl' : 'ltr'}
                 className="w-full accent-[#C83E6B] cursor-pointer"

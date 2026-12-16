@@ -41,5 +41,6 @@ export interface FavoriteScene {
   chapterTitle: string;
   chapterSubtitle: string;
   pageIndex: number;
+  totalPages: number;
   page: MangaPage;
 }

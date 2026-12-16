@@ -9,7 +9,11 @@ import {
   X,
 } from 'lucide-react';
 import { MangaChapter, ReadingDirection, ReadingMode } from '../types/manga';
-import { formatPageNumber, sortFilesNaturally } from '../utils/sorting';
+import {
+  formatPageNumber,
+  naturalCompare,
+  sortFilesNaturally,
+} from '../utils/sorting';
 
 interface UploadModalProps {
   isOpen: boolean;
@@ -66,9 +70,25 @@ export function UploadModal({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
+  const queuedFilesRef = useRef<QueuedFile[]>([]);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (isOpen) {
+    queuedFilesRef.current = queuedFiles;
+  }, [queuedFiles]);
+
+  // Revoke remaining preview URLs only when UploadModal unmounts
+  useEffect(() => {
+    return () => {
+      queuedFilesRef.current.forEach((item) =>
+        URL.revokeObjectURL(item.previewUrl)
+      );
+    };
+  }, []);
+
+  // Reset modal destination only when opening (not when chapters array updates)
+  useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
       if (defaultTargetChapterId) {
         setDestination('existing');
         setTargetChapterId(defaultTargetChapterId);
@@ -78,6 +98,7 @@ export function UploadModal({
       }
       setErrorMsg(null);
     }
+    wasOpenRef.current = isOpen;
   }, [isOpen, defaultTargetChapterId, chapters]);
 
   useEffect(() => {
@@ -91,20 +112,11 @@ export function UploadModal({
     return () => window.removeEventListener('keydown', handleKey);
   }, [isOpen, isSaving, onClose]);
 
-  useEffect(() => {
-    return () => {
-      queuedFiles.forEach((item) => URL.revokeObjectURL(item.previewUrl));
-    };
-  }, [queuedFiles]);
-
   const sortedQueue = useMemo(() => {
-    const files = queuedFiles.map((q) => q.file);
-    const ordered = sortFilesNaturally(files, descendingOrder);
-    const map = new Map<File, QueuedFile>();
-    queuedFiles.forEach((q) => map.set(q.file, q));
-    return ordered
-      .map((f) => map.get(f))
-      .filter((item): item is QueuedFile => Boolean(item));
+    return [...queuedFiles].sort((a, b) => {
+      const cmp = naturalCompare(a.file.name, b.file.name);
+      return descendingOrder ? -cmp : cmp;
+    });
   }, [queuedFiles, descendingOrder]);
 
   if (!isOpen) return null;
@@ -129,7 +141,7 @@ export function UploadModal({
 
     setQueuedFiles((prev) => [...prev, ...newItems]);
 
-    // Suggest a clean title from folder name or first file if empty
+    // Suggest a clean title from folder name if empty
     if (!title.trim() && destination === 'new') {
       const firstWithPath = valid[0] as File & { webkitRelativePath?: string };
       if (firstWithPath.webkitRelativePath) {
@@ -267,7 +279,15 @@ export function UploadModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setDestination('existing')}
+                  onClick={() => {
+                    setDestination('existing');
+                    if (
+                      !targetChapterId ||
+                      !chapters.some((c) => c.id === targetChapterId)
+                    ) {
+                      setTargetChapterId(chapters[0]?.id ?? '');
+                    }
+                  }}
                   className={`px-4 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                     destination === 'existing'
                       ? 'bg-white dark:bg-[#35293F] text-[#231920] dark:text-white shadow-xs'
@@ -289,7 +309,11 @@ export function UploadModal({
               e.preventDefault();
               setIsDragging(true);
             }}
-            onDragLeave={() => setIsDragging(false)}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setIsDragging(false);
+              }
+            }}
             onDrop={handleDrop}
             className={`relative rounded-xl border-2 border-dashed p-7 text-center transition-colors bg-screentone ${
               isDragging

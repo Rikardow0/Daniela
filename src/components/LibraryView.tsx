@@ -59,9 +59,9 @@ export function LibraryView({
     if (!q) return chapters;
     return chapters.filter(
       (ch) =>
-        ch.title.toLowerCase().includes(q) ||
-        ch.subtitle.toLowerCase().includes(q) ||
-        ch.author.toLowerCase().includes(q)
+        (ch.title || '').toLowerCase().includes(q) ||
+        (ch.subtitle || '').toLowerCase().includes(q) ||
+        (ch.author || '').toLowerCase().includes(q)
     );
   }, [chapters, searchQuery]);
 
