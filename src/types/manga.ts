@@ -37,6 +37,13 @@ export interface MangaChapter {
   createdAt: number;
   updatedAt: number;
   isSample?: boolean;
+  /** True when the chapter is published and synced in Firebase Firestore */
+  cloudSynced?: boolean;
+  /** Total pages reported by cloud metadata before individual pages are downloaded */
+  cloudPageCount?: number;
+  /** False for cloud chapters whose pages have not yet been downloaded on this device */
+  pagesLoaded?: boolean;
+  visibility?: 'public' | 'draft';
   pages: MangaPage[];
 }
 

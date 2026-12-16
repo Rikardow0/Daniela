@@ -587,6 +587,43 @@ export async function deleteChapterFromDb(chapterId: string): Promise<void> {
   }
 }
 
+/**
+ * Reads all stored binary image blobs for a local chapter from IndexedDB
+ * so an existing local chapter can be published directly to Firebase cloud storage.
+ */
+export async function getChapterPageBlobs(
+  chapterId: string
+): Promise<Map<string, Blob>> {
+  const result = new Map<string, Blob>();
+  let db: IDBDatabase | null = null;
+  try {
+    db = await openDatabase();
+    const records = await new Promise<StoredPageMedia[]>((resolve, reject) => {
+      const tx = db!.transaction(MEDIA_STORE, 'readonly');
+      const index = tx.objectStore(MEDIA_STORE).index('chapterId');
+      const req = index.getAll(IDBKeyRange.only(chapterId));
+      req.onsuccess = () => resolve((req.result as StoredPageMedia[]) ?? []);
+      req.onerror = () => reject(req.error);
+    });
+
+    for (const rec of records) {
+      if (rec && rec.id && rec.buffer) {
+        result.set(
+          rec.id,
+          new Blob([rec.buffer], { type: rec.mimeType || 'image/jpeg' })
+        );
+      }
+    }
+  } catch {
+    // Return any collected blobs
+  } finally {
+    if (db) {
+      db.close();
+    }
+  }
+  return result;
+}
+
 export async function getStorageSummary(
   chapters: MangaChapter[]
 ): Promise<StorageSummary> {

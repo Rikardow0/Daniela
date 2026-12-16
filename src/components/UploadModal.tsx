@@ -19,6 +19,8 @@ interface UploadModalProps {
   isOpen: boolean;
   chapters: MangaChapter[];
   defaultTargetChapterId?: string | null;
+  isCloudAdminReady?: boolean;
+  uploadProgress?: { current: number; total: number; label: string } | null;
   onClose: () => void;
   onCreateChapter: (payload: {
     title: string;
@@ -46,6 +48,8 @@ export function UploadModal({
   isOpen,
   chapters,
   defaultTargetChapterId,
+  isCloudAdminReady = false,
+  uploadProgress = null,
   onClose,
   onCreateChapter,
   onAppendToChapter,
@@ -248,7 +252,9 @@ export function UploadModal({
               Subir páginas de manga
             </h2>
             <p className="mt-0.5 text-sm text-[#6E5D66] dark:text-[#A596AE]">
-              Las imágenes se ordenan automáticamente por número (01, 02, 10…) y se guardan en tu dispositivo.
+              {isCloudAdminReady
+                ? 'Las imágenes se ordenan automáticamente (01, 02, 10…) y se publican en la nube para todos los dispositivos.'
+                : 'Las imágenes se ordenan automáticamente por número (01, 02, 10…) y se guardan en tu dispositivo.'}
             </p>
           </div>
           <button
@@ -582,31 +588,68 @@ export function UploadModal({
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-end gap-3 px-6 py-4 border-t border-[#EFE6EA] dark:border-[#2D2436] bg-[#FCF9FA] dark:bg-[#16111C]">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isSaving}
-            className="px-4 py-2.5 text-sm font-medium rounded-xl text-[#5B4B54] dark:text-[#C5B6CF] hover:bg-[#F3E9EE] dark:hover:bg-[#261E2E] transition-colors whitespace-nowrap shrink-0"
-          >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            disabled={isSaving || sortedQueue.length === 0}
-            onClick={() => handleSubmit(false)}
-            className="px-4 py-2.5 text-sm font-medium rounded-xl border border-[#DFCFD6] dark:border-[#3A2E46] bg-white dark:bg-[#221A2A] text-[#231920] dark:text-[#F4EFF6] hover:bg-[#FAF4F6] dark:hover:bg-[#2C2235] disabled:opacity-45 transition-colors whitespace-nowrap shrink-0"
-          >
-            {isSaving ? 'Guardando…' : 'Guardar y organizar'}
-          </button>
-          <button
-            type="button"
-            disabled={isSaving || sortedQueue.length === 0}
-            onClick={() => handleSubmit(true)}
-            className="px-5 py-2.5 text-sm font-medium rounded-xl bg-[#C83E6B] hover:bg-[#A92E57] text-white disabled:opacity-45 transition-colors whitespace-nowrap shrink-0"
-          >
-            {isSaving ? 'Importando…' : 'Guardar y leer ahora'}
-          </button>
+        <div className="px-6 py-4 border-t border-[#EFE6EA] dark:border-[#2D2436] bg-[#FCF9FA] dark:bg-[#16111C] space-y-3">
+          {isSaving && uploadProgress && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-[#231920] dark:text-[#F4EFF6]">
+                  {uploadProgress.label}
+                </span>
+                <span className="tabular-nums font-semibold text-[#C83E6B] dark:text-[#E56B94]">
+                  {uploadProgress.total > 0
+                    ? `${Math.round(
+                        (uploadProgress.current / uploadProgress.total) * 100
+                      )}%`
+                    : '…'}
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-[#EFE3E8] dark:bg-[#292032] overflow-hidden">
+                <div
+                  className="h-full bg-[#C83E6B] dark:bg-[#E56B94] transition-all duration-200"
+                  style={{
+                    width: `${
+                      uploadProgress.total > 0
+                        ? Math.min(
+                            100,
+                            Math.round(
+                              (uploadProgress.current / uploadProgress.total) *
+                                100
+                            )
+                          )
+                        : 12
+                    }%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSaving}
+              className="px-4 py-2.5 text-sm font-medium rounded-xl text-[#5B4B54] dark:text-[#C5B6CF] hover:bg-[#F3E9EE] dark:hover:bg-[#261E2E] transition-colors whitespace-nowrap shrink-0"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={isSaving || sortedQueue.length === 0}
+              onClick={() => handleSubmit(false)}
+              className="px-4 py-2.5 text-sm font-medium rounded-xl border border-[#DFCFD6] dark:border-[#3A2E46] bg-white dark:bg-[#221A2A] text-[#231920] dark:text-[#F4EFF6] hover:bg-[#FAF4F6] dark:hover:bg-[#2C2235] disabled:opacity-45 transition-colors whitespace-nowrap shrink-0"
+            >
+              {isSaving ? 'Subiendo…' : 'Guardar y organizar'}
+            </button>
+            <button
+              type="button"
+              disabled={isSaving || sortedQueue.length === 0}
+              onClick={() => handleSubmit(true)}
+              className="px-5 py-2.5 text-sm font-medium rounded-xl bg-[#C83E6B] hover:bg-[#A92E57] text-white disabled:opacity-45 transition-colors whitespace-nowrap shrink-0"
+            >
+              {isSaving ? 'Publicando…' : 'Guardar y leer ahora'}
+            </button>
+          </div>
         </div>
       </div>
     </div>

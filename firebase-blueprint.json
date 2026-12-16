@@ -1,0 +1,225 @@
+{
+  "entities": {
+    "CloudChapter": {
+      "title": "CloudChapter",
+      "description": "Metadata and compressed cover thumbnail for a manga chapter stored in the cloud library.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the administrator who uploaded this chapter.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Manga title displayed on the shelf and reader.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Chapter number or subtitle label.",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "author": {
+          "type": "string",
+          "description": "Author or collection name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "readingDirection": {
+          "type": "string",
+          "description": "Reading direction for the manga reader.",
+          "enum": ["rtl", "ltr"]
+        },
+        "readingMode": {
+          "type": "string",
+          "description": "Default layout mode for reading this chapter.",
+          "enum": ["single", "double", "vertical"]
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Publication state controlling cross-device visibility.",
+          "enum": ["public", "draft"]
+        },
+        "coverPageId": {
+          "type": "string",
+          "description": "ID of the page used as cover, or empty string.",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "coverThumb": {
+          "type": "string",
+          "description": "Compressed data URL thumbnail for shelf rendering.",
+          "minLength": 0,
+          "maxLength": 250000
+        },
+        "pageCount": {
+          "type": "integer",
+          "description": "Total number of pages in this chapter (0 to 500)."
+        },
+        "lastReadPageIndex": {
+          "type": "integer",
+          "description": "Default or admin last read page index (0 to 500)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when chapter was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when chapter was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "subtitle",
+        "author",
+        "readingDirection",
+        "readingMode",
+        "visibility",
+        "coverPageId",
+        "coverThumb",
+        "pageCount",
+        "lastReadPageIndex",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudPage": {
+      "title": "CloudPage",
+      "description": "Individual compressed manga page belonging to a cloud chapter.",
+      "type": "object",
+      "properties": {
+        "chapterId": {
+          "type": "string",
+          "description": "Parent chapter document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the administrator who uploaded this page.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Original filename of the manga page.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "order": {
+          "type": "integer",
+          "description": "Zero-based display order index (0 to 500)."
+        },
+        "rotation": {
+          "type": "integer",
+          "description": "Clockwise rotation in degrees.",
+          "enum": [0, 90, 180, 270]
+        },
+        "isFavorite": {
+          "type": "boolean",
+          "description": "Whether the scene is bookmarked as a favorite."
+        },
+        "mimeType": {
+          "type": "string",
+          "description": "MIME type of the compressed page image.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "description": "Compressed byte size of the page image."
+        },
+        "imageData": {
+          "type": "string",
+          "description": "Compressed WebP/JPEG data URL safely bounded under 920 KB.",
+          "minLength": 1,
+          "maxLength": 920000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when page was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when page was last updated."
+        }
+      },
+      "required": [
+        "chapterId",
+        "ownerId",
+        "name",
+        "order",
+        "rotation",
+        "isFavorite",
+        "mimeType",
+        "sizeBytes",
+        "imageData",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted administrator record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the administrator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "description": "Administrative role.",
+          "enum": ["admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin entry was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin entry was updated."
+        }
+      },
+      "required": ["uid", "role", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/chapters/{chapterId}": {
+      "schema": {
+        "$ref": "#/entities/CloudChapter"
+      },
+      "description": "Published and draft manga chapter metadata documents."
+    },
+    "/chapters/{chapterId}/pages/{pageId}": {
+      "schema": {
+        "$ref": "#/entities/CloudPage"
+      },
+      "description": "Ordered manga pages subcollection belonging to a chapter."
+    },
+    "/admins/{adminId}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Administrator registry for RBAC authorization."
+    }
+  }
+}

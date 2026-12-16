@@ -1,0 +1,264 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // === Global Hardened Primitives ===
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'ricardo.lab0n0@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isParentChapterPublic(chapterId) {
+      return exists(/databases/$(database)/documents/chapters/$(chapterId))
+        && get(/databases/$(database)/documents/chapters/$(chapterId)).data.visibility == 'public';
+    }
+
+    // === Validation Blueprints ===
+    function isValidChapter(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'title',
+          'subtitle',
+          'author',
+          'readingDirection',
+          'readingMode',
+          'visibility',
+          'coverPageId',
+          'coverThumb',
+          'pageCount',
+          'lastReadPageIndex',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'title',
+          'subtitle',
+          'author',
+          'readingDirection',
+          'readingMode',
+          'visibility',
+          'coverPageId',
+          'coverThumb',
+          'pageCount',
+          'lastReadPageIndex',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.subtitle is string && data.subtitle.size() <= 160
+        && data.author is string && data.author.size() >= 1 && data.author.size() <= 120
+        && data.readingDirection in ['rtl', 'ltr']
+        && data.readingMode in ['single', 'double', 'vertical']
+        && data.visibility in ['public', 'draft']
+        && data.coverPageId is string && data.coverPageId.size() <= 128
+        && (data.coverPageId == '' || isValidId(data.coverPageId))
+        && data.coverThumb is string && data.coverThumb.size() <= 250000
+        && data.pageCount is int && data.pageCount >= 0 && data.pageCount <= 500
+        && data.lastReadPageIndex is int && data.lastReadPageIndex >= 0 && data.lastReadPageIndex <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPage(data, chapterId) {
+      return data.keys().hasAll([
+          'chapterId',
+          'ownerId',
+          'name',
+          'order',
+          'rotation',
+          'isFavorite',
+          'mimeType',
+          'sizeBytes',
+          'imageData',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'chapterId',
+          'ownerId',
+          'name',
+          'order',
+          'rotation',
+          'isFavorite',
+          'mimeType',
+          'sizeBytes',
+          'imageData',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.chapterId)
+        && data.chapterId == chapterId
+        && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.order is int && data.order >= 0 && data.order <= 500
+        && data.rotation in [0, 90, 180, 270]
+        && data.isFavorite is bool
+        && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 64
+        && data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 950000
+        && data.imageData is string && data.imageData.size() >= 1 && data.imageData.size() <= 920000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminUser(data, adminId) {
+      return data.keys().hasAll(['uid', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == adminId
+        && data.role == 'admin'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // === Collection: /admins/{adminId} ===
+    match /admins/{adminId} {
+      allow get: if isVerifiedUser()
+        && isValidId(adminId)
+        && (request.auth.uid == adminId || isBootstrappedAdmin());
+
+      allow list: if isBootstrappedAdmin();
+
+      allow create: if isBootstrappedAdmin()
+        && isValidId(adminId)
+        && isValidAdminUser(incoming(), adminId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidAdminUser(incoming(), adminId)
+        && isBootstrappedAdmin()
+        && isValidId(adminId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']);
+
+      allow delete: if isBootstrappedAdmin() && isValidId(adminId);
+    }
+
+    // === Collection: /chapters/{chapterId} ===
+    match /chapters/{chapterId} {
+      allow get: if isValidId(chapterId)
+        && (existing().visibility == 'public' || isAdmin());
+
+      allow list: if existing().visibility == 'public' || isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(chapterId)
+        && isValidChapter(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isValidChapter(incoming())
+        && isVerifiedUser()
+        && isValidId(chapterId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && (
+          // Action: Update reading progress
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastReadPageIndex', 'updatedAt'])
+          // Action: Update reader preferences
+          || incoming().diff(existing()).affectedKeys().hasOnly(['readingMode', 'readingDirection', 'updatedAt'])
+          // Action: Update chapter metadata, cover, visibility, or page count
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'subtitle',
+            'author',
+            'readingDirection',
+            'readingMode',
+            'visibility',
+            'coverPageId',
+            'coverThumb',
+            'pageCount',
+            'lastReadPageIndex',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(chapterId)
+        && isAdmin();
+
+      // === Subcollection: /chapters/{chapterId}/pages/{pageId} ===
+      match /pages/{pageId} {
+        allow get: if isValidId(chapterId)
+          && isValidId(pageId)
+          && (isParentChapterPublic(chapterId) || isAdmin());
+
+        allow list: if isValidId(chapterId)
+          && (isParentChapterPublic(chapterId) || isAdmin());
+
+        allow create: if isVerifiedUser()
+          && isValidId(chapterId)
+          && isValidId(pageId)
+          && isValidPage(incoming(), chapterId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isAdmin()
+          && (
+            exists(/databases/$(database)/documents/chapters/$(chapterId))
+            || existsAfter(/databases/$(database)/documents/chapters/$(chapterId))
+          );
+
+        allow update: if isValidPage(incoming(), chapterId)
+          && isVerifiedUser()
+          && isValidId(chapterId)
+          && isValidId(pageId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().chapterId == existing().chapterId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isAdmin()
+          && exists(/databases/$(database)/documents/chapters/$(chapterId))
+          && (
+            // Action: Reorder or rotate page
+            incoming().diff(existing()).affectedKeys().hasOnly(['order', 'rotation', 'updatedAt'])
+            // Action: Toggle favorite scene
+            || incoming().diff(existing()).affectedKeys().hasOnly(['isFavorite', 'updatedAt'])
+            // Action: Full page metadata update
+            || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'order', 'rotation', 'isFavorite', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(chapterId)
+          && isValidId(pageId)
+          && isAdmin();
+      }
+    }
+  }
+}

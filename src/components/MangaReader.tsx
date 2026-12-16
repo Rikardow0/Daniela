@@ -33,7 +33,7 @@ interface MangaReaderProps {
   initialPageIndex: number;
   chapters: MangaChapter[];
   onBackToLibrary: () => void;
-  onOpenOrganizer: (chapterId: string) => void;
+  onOpenOrganizer?: (chapterId: string) => void;
   onSelectChapter: (chapterId: string, pageIndex?: number) => void;
   onUpdateProgress: (chapterId: string, pageIndex: number) => void;
   onUpdateReaderSettings: (
@@ -652,15 +652,17 @@ export function MangaReader({
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => onOpenOrganizer(chapter.id)}
-                aria-label="Organizar páginas de este capítulo"
-                title="Ordenar páginas"
-                className={`h-8 w-8 flex items-center justify-center rounded-lg ${themeSubtleBtn}`}
-              >
-                <SlidersHorizontal className="w-4 h-4" />
-              </button>
+              {onOpenOrganizer && (
+                <button
+                  type="button"
+                  onClick={() => onOpenOrganizer(chapter.id)}
+                  aria-label="Organizar páginas de este capítulo"
+                  title="Ordenar páginas"
+                  className={`h-8 w-8 flex items-center justify-center rounded-lg ${themeSubtleBtn}`}
+                >
+                  <SlidersHorizontal className="w-4 h-4" />
+                </button>
+              )}
 
               <button
                 type="button"
