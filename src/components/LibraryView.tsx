@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
+  HardDrive,
   Moon,
   Plus,
   RotateCcw,
@@ -20,6 +21,7 @@ interface LibraryViewProps {
   chapters: MangaChapter[];
   isDark: boolean;
   onToggleTheme: () => void;
+  onOpenMemory: () => void;
   onOpenUpload: (targetChapterId?: string | null) => void;
   onReadChapter: (chapterId: string, pageIndex?: number) => void;
   onOrganizeChapter: (chapterId: string) => void;
@@ -31,6 +33,7 @@ export function LibraryView({
   chapters,
   isDark,
   onToggleTheme,
+  onOpenMemory,
   onOpenUpload,
   onReadChapter,
   onOrganizeChapter,
@@ -194,6 +197,15 @@ export function LibraryView({
               className="w-full rounded-xl border border-[#E2D4DA] dark:border-[#34293F] bg-white dark:bg-[#1A1520] pl-9 pr-3.5 py-2 text-sm text-[#231920] dark:text-[#F4EFF6] placeholder:text-[#96868F] dark:placeholder:text-[#786A84]"
             />
           </div>
+
+          <button
+            type="button"
+            onClick={onOpenMemory}
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-xl border border-[#E2D4DA] dark:border-[#34293F] bg-white dark:bg-[#1A1520] text-[#231920] dark:text-[#F4EFF6] hover:bg-[#FAF4F6] dark:hover:bg-[#251D2D] transition-colors whitespace-nowrap shrink-0"
+          >
+            <HardDrive className="w-4 h-4 text-[#C83E6B] dark:text-[#E56B94]" />
+            Memoria
+          </button>
 
           <button
             type="button"

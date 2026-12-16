@@ -13,9 +13,13 @@ export interface MangaPage {
   isFavorite?: boolean;
   /** Static asset URL (for built-in sample) or runtime object URL */
   src?: string;
-  /** Stored image binary for user-uploaded pages in IndexedDB */
+  /** Stored image binary for legacy v1 records or in-memory hydration */
   blob?: Blob;
-  /** True when src is a static bundled/asset path rather than generated from blob */
+  /** MIME type of uploaded image (e.g. image/jpeg, image/png) */
+  mimeType?: string;
+  /** File size in bytes for memory accounting */
+  sizeBytes?: number;
+  /** True when src is a static bundled/asset path rather than user-uploaded binary */
   isStaticAsset?: boolean;
 }
 
@@ -43,4 +47,13 @@ export interface FavoriteScene {
   pageIndex: number;
   totalPages: number;
   page: MangaPage;
+}
+
+export interface StorageSummary {
+  totalBytes: number;
+  chapterCount: number;
+  uploadedPageCount: number;
+  quotaBytes: number | null;
+  usageBytes: number | null;
+  isPersistent: boolean;
 }

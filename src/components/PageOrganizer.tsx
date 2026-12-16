@@ -20,7 +20,7 @@ interface PageOrganizerProps {
   chapters: MangaChapter[];
   activeChapter: MangaChapter | null;
   onSelectChapter: (chapterId: string) => void;
-  onUpdateChapter: (updated: MangaChapter) => void;
+  onUpdateChapter: (updated: MangaChapter, removedPageIds?: string[]) => void;
   onOpenUpload: (targetChapterId: string | null) => void;
   onReadFromPage: (chapterId: string, pageIndex: number) => void;
 }
@@ -61,19 +61,23 @@ export function PageOrganizer({
 
   const reindexAndSave = (
     nextPages: MangaChapter['pages'],
-    extra: Partial<MangaChapter> = {}
+    extra: Partial<MangaChapter> = {},
+    removedPageIds: string[] = []
   ) => {
     const normalized = nextPages.map((p, idx) => ({ ...p, order: idx }));
-    onUpdateChapter({
-      ...activeChapter,
-      ...extra,
-      pages: normalized,
-      lastReadPageIndex: Math.min(
-        activeChapter.lastReadPageIndex,
-        Math.max(normalized.length - 1, 0)
-      ),
-      updatedAt: Date.now(),
-    });
+    onUpdateChapter(
+      {
+        ...activeChapter,
+        ...extra,
+        pages: normalized,
+        lastReadPageIndex: Math.min(
+          activeChapter.lastReadPageIndex,
+          Math.max(normalized.length - 1, 0)
+        ),
+        updatedAt: Date.now(),
+      },
+      removedPageIds
+    );
   };
 
   const handleMovePage = (fromIndex: number, toIndex: number) => {
@@ -137,7 +141,7 @@ export function PageOrganizer({
       activeChapter.coverPageId === pageId
         ? (remaining[0]?.id ?? null)
         : activeChapter.coverPageId;
-    reindexAndSave(remaining, { coverPageId: nextCover });
+    reindexAndSave(remaining, { coverPageId: nextCover }, [pageId]);
   };
 
   const handleMetaField = (

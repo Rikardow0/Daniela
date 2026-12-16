@@ -21,15 +21,29 @@
       href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <script type="module" crossorigin src="./assets/index-BGidi4gK.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BY7EDVFB.css">
+    <script type="module" crossorigin src="./assets/index-DkI0-3OL.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CIcmLCHg.css">
   </head>
   <body class="bg-[#FAF7F8] text-[#231920] dark:bg-[#110E14] dark:text-[#F4EFF6] antialiased selection:bg-[#C83E6B]/20 selection:text-[#8E2246] dark:selection:bg-[#E56B94]/30 dark:selection:text-[#FCE7F0]">
     <div id="root"></div>
     <script>
       (function () {
         var shown = false;
-        function showDiagnostic(detail) {
+        var redirecting = false;
+        function isRawSourceMode() {
+          return !!document.querySelector('script[src*="src/main.tsx"]');
+        }
+        function getCompiledDocsUrl() {
+          var path = window.location.pathname || '/';
+          if (path.indexOf('/docs/') !== -1 || /\/docs\/?$/.test(path)) {
+            return null;
+          }
+          var base = path.endsWith('/')
+            ? path
+            : path.replace(/\/[^/]*$/, '/');
+          return base + 'docs/';
+        }
+        function renderDiagnostic(detail) {
           if (shown) return;
           var root = document.getElementById('root');
           if (!root || root.childElementCount > 0) return;
@@ -38,10 +52,10 @@
             '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,-apple-system,sans-serif;background:#FAF7F8;color:#231920;">' +
             '<div style="max-width:520px;background:#fff;border:1px solid #EADFE4;border-radius:16px;padding:28px;line-height:1.6;">' +
             '<h1 style="margin:0 0 8px;font-size:24px;color:#231920;">Hanabira no pudo iniciar en este modo</h1>' +
-            '<p style="margin:0 0 12px;font-size:14px;color:#5E4E57;">Si estás abriendo esto en <strong>GitHub Pages</strong>, asegúrate de configurar <strong>Settings → Pages</strong> en una de estas dos opciones:</p>' +
+            '<p style="margin:0 0 12px;font-size:14px;color:#5E4E57;">Si estás abriendo esto en <strong>GitHub Pages</strong>, asegúrate de subir la carpeta <code>/docs</code> o configurar <strong>Settings → Pages</strong> en:</p>' +
             '<ol style="margin:0 0 14px;padding-left:20px;font-size:14px;color:#231920;">' +
-            '<li><strong>Source: GitHub Actions</strong> (recomendado, usa el archivo <code>.github/workflows/deploy.yml</code>), o</li>' +
-            '<li><strong>Source: Deploy from a branch → main → carpeta /docs</strong>.</li>' +
+            '<li><strong>Source: Deploy from a branch → main → carpeta /docs</strong>, o</li>' +
+            '<li><strong>Source: GitHub Actions</strong>.</li>' +
             '</ol>' +
             (detail
               ? '<p style="margin:0;font-size:12px;color:#9A2148;word-break:break-word;">Detalle técnico: ' +
@@ -50,15 +64,69 @@
               : '') +
             '</div></div>';
         }
-        window.addEventListener('error', function (e) {
-          showDiagnostic(e && (e.message || (e.target && e.target.src)));
-        }, true);
+        function tryRedirectToCompiledDocs(detail) {
+          if (redirecting) return true;
+          var str = String(detail || '');
+          var isGithubPages = /\.github\.io$/i.test(window.location.hostname);
+          var docsPath = getCompiledDocsUrl();
+          if (
+            docsPath &&
+            (str.indexOf('src/main.tsx') !== -1 ||
+              (isGithubPages && isRawSourceMode()))
+          ) {
+            redirecting = true;
+            var target =
+              docsPath + window.location.search + window.location.hash;
+            if (typeof window.fetch === 'function') {
+              window
+                .fetch(docsPath + 'index.html', { cache: 'no-store' })
+                .then(function (res) {
+                  if (res && res.ok) {
+                    window.location.replace(target);
+                  } else {
+                    redirecting = false;
+                    renderDiagnostic(detail);
+                  }
+                })
+                .catch(function () {
+                  redirecting = false;
+                  renderDiagnostic(detail);
+                });
+            } else {
+              window.location.replace(target);
+            }
+            return true;
+          }
+          return false;
+        }
+        function showDiagnostic(detail) {
+          if (shown) return;
+          var root = document.getElementById('root');
+          if (!root || root.childElementCount > 0) return;
+          if (tryRedirectToCompiledDocs(detail)) return;
+          renderDiagnostic(detail);
+        }
+        document.addEventListener('DOMContentLoaded', function () {
+          if (
+            /\.github\.io$/i.test(window.location.hostname) &&
+            isRawSourceMode()
+          ) {
+            tryRedirectToCompiledDocs('src/main.tsx');
+          }
+        });
+        window.addEventListener(
+          'error',
+          function (e) {
+            showDiagnostic(e && (e.message || (e.target && e.target.src)));
+          },
+          true
+        );
         window.addEventListener('unhandledrejection', function (e) {
           showDiagnostic(e && e.reason && (e.reason.message || e.reason));
         });
         window.setTimeout(function () {
           showDiagnostic('El módulo de la aplicación no terminó de cargarse.');
-        }, 3500);
+        }, 4000);
       })();
     </script>
   </body>

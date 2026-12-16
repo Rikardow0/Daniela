@@ -216,9 +216,11 @@ export function UploadModal({
       setSubtitle('Capítulo 01');
       setAuthor('');
       onClose();
-    } catch {
+    } catch (err) {
       setErrorMsg(
-        'Ocurrió un problema al guardar las páginas. Inténtalo de nuevo.'
+        err instanceof Error && err.message
+          ? err.message
+          : 'Ocurrió un problema al guardar las páginas en la memoria local. Inténtalo de nuevo.'
       );
     } finally {
       setIsSaving(false);

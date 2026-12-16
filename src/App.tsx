@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CheckCircle2 } from 'lucide-react';
 import {
   AppView,
   FavoriteScene,
@@ -12,7 +13,8 @@ import {
   deleteChapterFromDb,
   loadAllChapters,
   revokeChapterUrls,
-  saveChapterToDb,
+  saveChapterMetadataToDb,
+  saveUploadedPagesToDb,
 } from './storage/mangaDb';
 import { generateId } from './utils/sorting';
 import { safeGetItem, safeSetItem } from './utils/safeStorage';
@@ -21,6 +23,7 @@ import { PageOrganizer } from './components/PageOrganizer';
 import { MangaReader } from './components/MangaReader';
 import { FavoritesView } from './components/FavoritesView';
 import { UploadModal } from './components/UploadModal';
+import { MemoryModal } from './components/MemoryModal';
 
 const THEME_STORAGE_KEY = 'hanabira_theme_preference';
 
@@ -35,10 +38,32 @@ export default function App() {
   const [uploadTargetChapterId, setUploadTargetChapterId] = useState<
     string | null
   >(null);
+  const [isMemoryOpen, setIsMemoryOpen] = useState(false);
+  const [saveToast, setSaveToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   const [isDark, setIsDark] = useState<boolean>(() => {
     return safeGetItem(THEME_STORAGE_KEY) === 'dark';
   });
+
+  const showToast = useCallback((message: string) => {
+    setSaveToast(message);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setSaveToast(null);
+      toastTimerRef.current = null;
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   // Sync Tailwind v4 dark class on <html>
   useEffect(() => {
@@ -78,6 +103,11 @@ export default function App() {
       mounted = false;
     };
   }, []);
+
+  const chaptersRef = useRef<MangaChapter[]>(chapters);
+  useEffect(() => {
+    chaptersRef.current = chapters;
+  }, [chapters]);
 
   const activeChapter = useMemo(() => {
     if (activeChapterId) {
@@ -130,16 +160,24 @@ export default function App() {
       openImmediately: boolean;
     }) => {
       const now = Date.now();
-      const pages: MangaPage[] = files.map((file, idx) => ({
-        id: generateId('page'),
-        name: file.name,
-        order: idx,
-        rotation: 0,
-        isFavorite: false,
-        blob: file,
-        src: URL.createObjectURL(file),
-        isStaticAsset: false,
-      }));
+      const uploadedItems: { page: MangaPage; file: File }[] = files.map(
+        (file, idx) => {
+          const page: MangaPage = {
+            id: generateId('page'),
+            name: file.name,
+            order: idx,
+            rotation: 0,
+            isFavorite: false,
+            mimeType: file.type || undefined,
+            sizeBytes: file.size,
+            src: URL.createObjectURL(file),
+            isStaticAsset: false,
+          };
+          return { page, file };
+        }
+      );
+
+      const pages = uploadedItems.map((item) => item.page);
 
       const newChapter: MangaChapter = {
         id: generateId('chapter'),
@@ -155,13 +193,24 @@ export default function App() {
         pages,
       };
 
-      await saveChapterToDb(newChapter);
+      try {
+        await saveUploadedPagesToDb(newChapter, uploadedItems);
+      } catch (err) {
+        revokeChapterUrls(newChapter);
+        throw err;
+      }
+
       setChapters((prev) => [newChapter, ...prev]);
       setActiveChapterId(newChapter.id);
       setReaderStartPage(0);
       setView(openImmediately ? 'reader' : 'organize');
+      showToast(
+        `${pages.length} ${
+          pages.length === 1 ? 'página guardada' : 'páginas guardadas'
+        } en la memoria local`
+      );
     },
-    []
+    [showToast]
   );
 
   const handleAppendToChapter = useCallback(
@@ -174,20 +223,28 @@ export default function App() {
       files: File[];
       openImmediately: boolean;
     }) => {
-      const existing = chapters.find((ch) => ch.id === chapterId);
+      const existing = chaptersRef.current.find((ch) => ch.id === chapterId);
       if (!existing) return;
 
       const startOrder = existing.pages.length;
-      const newPages: MangaPage[] = files.map((file, idx) => ({
-        id: generateId('page'),
-        name: file.name,
-        order: startOrder + idx,
-        rotation: 0,
-        isFavorite: false,
-        blob: file,
-        src: URL.createObjectURL(file),
-        isStaticAsset: false,
-      }));
+      const uploadedItems: { page: MangaPage; file: File }[] = files.map(
+        (file, idx) => {
+          const page: MangaPage = {
+            id: generateId('page'),
+            name: file.name,
+            order: startOrder + idx,
+            rotation: 0,
+            isFavorite: false,
+            mimeType: file.type || undefined,
+            sizeBytes: file.size,
+            src: URL.createObjectURL(file),
+            isStaticAsset: false,
+          };
+          return { page, file };
+        }
+      );
+
+      const newPages = uploadedItems.map((item) => item.page);
 
       const updated: MangaChapter = {
         ...existing,
@@ -196,7 +253,15 @@ export default function App() {
         updatedAt: Date.now(),
       };
 
-      await saveChapterToDb(updated);
+      try {
+        await saveUploadedPagesToDb(updated, uploadedItems);
+      } catch (err) {
+        newPages.forEach((p) => {
+          if (p.src && p.src.startsWith('blob:')) URL.revokeObjectURL(p.src);
+        });
+        throw err;
+      }
+
       setChapters((prev) =>
         prev.map((ch) => (ch.id === chapterId ? updated : ch))
       );
@@ -207,21 +272,24 @@ export default function App() {
       } else {
         setView('organize');
       }
+      showToast(
+        `${newPages.length} ${
+          newPages.length === 1 ? 'página agregada' : 'páginas agregadas'
+        } a la memoria local`
+      );
     },
-    [chapters]
+    [showToast]
   );
 
-  const handleUpdateChapter = useCallback((updated: MangaChapter) => {
-    setChapters((prev) =>
-      prev.map((ch) => (ch.id === updated.id ? updated : ch))
-    );
-    void saveChapterToDb(updated);
-  }, []);
-
-  const chaptersRef = React.useRef<MangaChapter[]>(chapters);
-  useEffect(() => {
-    chaptersRef.current = chapters;
-  }, [chapters]);
+  const handleUpdateChapter = useCallback(
+    (updated: MangaChapter, removedPageIds: string[] = []) => {
+      setChapters((prev) =>
+        prev.map((ch) => (ch.id === updated.id ? updated : ch))
+      );
+      void saveChapterMetadataToDb(updated, removedPageIds);
+    },
+    []
+  );
 
   const handleDeleteChapter = useCallback(
     (chapterId: string) => {
@@ -241,13 +309,37 @@ export default function App() {
 
   const handleRestoreSample = useCallback(async () => {
     const sample = createSampleChapter();
-    await saveChapterToDb(sample);
+    await saveChapterMetadataToDb(sample);
     setChapters((prev) => {
       const filtered = prev.filter((c) => c.id !== sample.id);
       return [sample, ...filtered];
     });
     setActiveChapterId(sample.id);
   }, []);
+
+  const handleBackupImported = useCallback(
+    (importedChapters: MangaChapter[]) => {
+      setChapters((prev) => {
+        const byId = new Map<string, MangaChapter>();
+        for (const ch of prev) {
+          byId.set(ch.id, ch);
+        }
+        for (const imp of importedChapters) {
+          const existing = byId.get(imp.id);
+          if (existing) revokeChapterUrls(existing);
+          byId.set(imp.id, imp);
+        }
+        return Array.from(byId.values()).sort(
+          (a, b) => b.updatedAt - a.updatedAt
+        );
+      });
+      if (importedChapters.length > 0) {
+        setActiveChapterId(importedChapters[0].id);
+      }
+      showToast('Respaldo restaurado en tu memoria local');
+    },
+    [showToast]
+  );
 
   const handleReadChapter = useCallback((chapterId: string, pageIndex = 0) => {
     setActiveChapterId(chapterId);
@@ -275,7 +367,7 @@ export default function App() {
       setChapters((prev) =>
         prev.map((ch) => (ch.id === chapterId ? updated : ch))
       );
-      void saveChapterToDb(updated);
+      void saveChapterMetadataToDb(updated);
     },
     []
   );
@@ -299,7 +391,7 @@ export default function App() {
       setChapters((prev) =>
         prev.map((ch) => (ch.id === chapterId ? updated : ch))
       );
-      void saveChapterToDb(updated);
+      void saveChapterMetadataToDb(updated);
     },
     []
   );
@@ -319,7 +411,7 @@ export default function App() {
       setChapters((prev) =>
         prev.map((ch) => (ch.id === chapterId ? updated : ch))
       );
-      void saveChapterToDb(updated);
+      void saveChapterMetadataToDb(updated);
     },
     []
   );
@@ -432,6 +524,7 @@ export default function App() {
             chapters={chapters}
             isDark={isDark}
             onToggleTheme={() => setIsDark((prev) => !prev)}
+            onOpenMemory={() => setIsMemoryOpen(true)}
             onOpenUpload={handleOpenUpload}
             onReadChapter={handleReadChapter}
             onOrganizeChapter={handleOrganizeChapter}
@@ -476,11 +569,32 @@ export default function App() {
             <span className="font-editorial text-base text-[#231920] dark:text-[#F4EFF6]">
               Hanabira
             </span>
-            <span>
-              Tus mangas e imágenes permanecen guardados de forma privada en tu navegador.
-            </span>
+            <div className="flex flex-wrap items-center gap-4">
+              <span>
+                Tus mangas e imágenes se guardan en la memoria local de tu navegador.
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsMemoryOpen(true)}
+                className="font-medium text-[#C83E6B] dark:text-[#E56B94] hover:underline whitespace-nowrap"
+              >
+                Administrar memoria
+              </button>
+            </div>
           </div>
         </footer>
+      )}
+
+      {/* Ephemeral save confirmation toast */}
+      {saveToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-xl border border-[#CBE4D6] dark:border-[#264D3B] bg-white dark:bg-[#1B1522] px-4 py-3 text-sm font-medium text-[#1E5C3E] dark:text-[#8BE0B5] shadow-lg"
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{saveToast}</span>
+        </div>
       )}
 
       {/* Upload Modal */}
@@ -491,6 +605,14 @@ export default function App() {
         onClose={() => setIsUploadOpen(false)}
         onCreateChapter={handleCreateChapter}
         onAppendToChapter={handleAppendToChapter}
+      />
+
+      {/* Memory & Backup Modal */}
+      <MemoryModal
+        isOpen={isMemoryOpen}
+        chapters={chapters}
+        onClose={() => setIsMemoryOpen(false)}
+        onBackupImported={handleBackupImported}
       />
     </div>
   );
