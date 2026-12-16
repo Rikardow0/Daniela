@@ -1,14 +1,15 @@
 import { safeGetItem, safeSetItem } from './safeStorage';
 
 const MAX_FAILED_ATTEMPTS = 3;
-const EXPECTED_HASH = 'ccacfe954aa2ccd0';
+const EXPECTED_HASH = 'fdf1b07566ffa9f0';
 
-const LS_KEY = 'hanabira_admin_guard_v1';
+const LS_KEY = 'hanabira_admin_guard_v2';
 const SESSION_KEY = 'hanabira_admin_session_v1';
-const COOKIE_NAME = 'hanabira_ag_blk';
+const COOKIE_NAME = 'hanabira_ag_blk_v2';
 const GUARD_DB_NAME = 'hanabira_device_guard';
 const GUARD_STORE_NAME = 'state';
-const GUARD_RECORD_KEY = 'admin_lock';
+const GUARD_RECORD_KEY = 'admin_lock_v2';
+const GUARD_IDB_TIMEOUT_MS = 1500;
 
 export interface DeviceLockState {
   failedAttempts: number;
@@ -17,7 +18,8 @@ export interface DeviceLockState {
 }
 
 function hashAdminPassword(input: string): string {
-  const salted = 'hanabira::admin::' + input + '::sakura_v1';
+  const normalized = String(input || '').trim().toLowerCase();
+  const salted = 'hanabira::admin::' + normalized + '::sakura_v1';
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
   for (let i = 0; i < salted.length; i++) {
@@ -92,15 +94,46 @@ function openGuardDb(): Promise<IDBDatabase> {
       reject(new Error('IndexedDB unavailable'));
       return;
     }
-    const req = indexedDB.open(GUARD_DB_NAME, 1);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(GUARD_STORE_NAME)) {
-        db.createObjectStore(GUARD_STORE_NAME);
+    let settled = false;
+    const timer =
+      typeof window !== 'undefined'
+        ? window.setTimeout(() => {
+            if (!settled) {
+              settled = true;
+              reject(new Error('IndexedDB timeout'));
+            }
+          }, GUARD_IDB_TIMEOUT_MS)
+        : null;
+
+    const finish = (cb: () => void) => {
+      if (settled) return;
+      settled = true;
+      if (timer !== null && typeof window !== 'undefined') {
+        window.clearTimeout(timer);
       }
+      cb();
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+
+    try {
+      const req = indexedDB.open(GUARD_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(GUARD_STORE_NAME)) {
+          db.createObjectStore(GUARD_STORE_NAME);
+        }
+      };
+      req.onsuccess = () => {
+        if (settled) {
+          req.result.close();
+        } else {
+          finish(() => resolve(req.result));
+        }
+      };
+      req.onerror = () => finish(() => reject(req.error));
+      req.onblocked = () => finish(() => reject(new Error('IndexedDB blocked')));
+    } catch (err) {
+      finish(() => reject(err));
+    }
   });
 }
 

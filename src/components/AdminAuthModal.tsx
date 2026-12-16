@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   CheckCircle2,
   Cloud,
+  Eye,
+  EyeOff,
   Lock,
   LogOut,
   ShieldAlert,
@@ -43,6 +45,7 @@ export function AdminAuthModal({
   onExitAdmin,
 }: AdminAuthModalProps) {
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isChecking, setIsChecking] = useState(false);
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
@@ -50,6 +53,7 @@ export function AdminAuthModal({
   useEffect(() => {
     if (isOpen) {
       setPassword('');
+      setShowPassword(false);
       setErrorMsg(null);
     }
   }, [isOpen]);
@@ -213,17 +217,33 @@ export function AdminAuthModal({
                 >
                   Contraseña
                 </label>
-                <input
-                  id="admin-password-input"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoFocus
-                  autoComplete="off"
-                  required
-                  placeholder="Escribe la contraseña…"
-                  className="w-full rounded-xl border border-[#E2D4DA] dark:border-[#34293F] bg-[#FAF7F8] dark:bg-[#130E18] px-4 py-2.5 text-sm text-[#231920] dark:text-[#F4EFF6] placeholder:text-[#96868F] dark:placeholder:text-[#786A84]"
-                />
+                <div className="relative">
+                  <input
+                    id="admin-password-input"
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoFocus
+                    autoComplete="off"
+                    required
+                    placeholder="Escribe la contraseña…"
+                    className="w-full rounded-xl border border-[#E2D4DA] dark:border-[#34293F] bg-[#FAF7F8] dark:bg-[#130E18] pl-4 pr-11 py-2.5 text-sm text-[#231920] dark:text-[#F4EFF6] placeholder:text-[#96868F] dark:placeholder:text-[#786A84]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={
+                      showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'
+                    }
+                    className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 flex items-center justify-center rounded-lg text-[#7F6E78] dark:text-[#9686A1] hover:bg-[#EFE6EA] dark:hover:bg-[#261E2E] transition-colors"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
               </div>
 
               {lockState.failedAttempts > 0 && !errorMsg && (
@@ -250,7 +270,7 @@ export function AdminAuthModal({
                 </button>
                 <button
                   type="submit"
-                  disabled={isChecking || !password}
+                  disabled={isChecking || !password.trim()}
                   className="px-5 py-2.5 text-sm font-medium rounded-xl bg-[#C83E6B] hover:bg-[#A92E57] disabled:opacity-50 text-white transition-colors"
                 >
                   {isChecking ? 'Verificando…' : 'Entrar'}
