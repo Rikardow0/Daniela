@@ -24,6 +24,41 @@
   </head>
   <body class="bg-[#FAF7F8] text-[#231920] dark:bg-[#110E14] dark:text-[#F4EFF6] antialiased selection:bg-[#C83E6B]/20 selection:text-[#8E2246] dark:selection:bg-[#E56B94]/30 dark:selection:text-[#FCE7F0]">
     <div id="root"></div>
+    <script>
+      (function () {
+        var shown = false;
+        function showDiagnostic(detail) {
+          if (shown) return;
+          var root = document.getElementById('root');
+          if (!root || root.childElementCount > 0) return;
+          shown = true;
+          root.innerHTML =
+            '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,-apple-system,sans-serif;background:#FAF7F8;color:#231920;">' +
+            '<div style="max-width:520px;background:#fff;border:1px solid #EADFE4;border-radius:16px;padding:28px;line-height:1.6;">' +
+            '<h1 style="margin:0 0 8px;font-size:24px;color:#231920;">Hanabira no pudo iniciar en este modo</h1>' +
+            '<p style="margin:0 0 12px;font-size:14px;color:#5E4E57;">Si estás abriendo esto en <strong>GitHub Pages</strong>, asegúrate de configurar <strong>Settings → Pages</strong> en una de estas dos opciones:</p>' +
+            '<ol style="margin:0 0 14px;padding-left:20px;font-size:14px;color:#231920;">' +
+            '<li><strong>Source: GitHub Actions</strong> (recomendado, usa el archivo <code>.github/workflows/deploy.yml</code>), o</li>' +
+            '<li><strong>Source: Deploy from a branch → main → carpeta /docs</strong>.</li>' +
+            '</ol>' +
+            (detail
+              ? '<p style="margin:0;font-size:12px;color:#9A2148;word-break:break-word;">Detalle técnico: ' +
+                String(detail).replace(/</g, '&lt;') +
+                '</p>'
+              : '') +
+            '</div></div>';
+        }
+        window.addEventListener('error', function (e) {
+          showDiagnostic(e && (e.message || (e.target && e.target.src)));
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) {
+          showDiagnostic(e && e.reason && (e.reason.message || e.reason));
+        });
+        window.setTimeout(function () {
+          showDiagnostic('El módulo de la aplicación no terminó de cargarse.');
+        }, 3500);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
